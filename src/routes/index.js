@@ -25,6 +25,8 @@ function registerRoutes(app, db) {
   // PUT    /api/preferences        更新用户偏好
   // POST   /api/change-password    修改密码
   require('../controllers/auth')(app, db);
+  require('../controllers/api-tokens')(app, db);
+  require('../controllers/mcsm-bridge')(app, db);
 
   // ============================================================
   // 频道相关

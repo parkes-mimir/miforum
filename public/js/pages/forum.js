@@ -325,7 +325,7 @@ document.addEventListener('alpine:init', () => {
     async toggleChannel(channelId) {
       // 创建新对象确保 Alpine.js 响应式触发
       this.expandedChannels = { ...this.expandedChannels, [channelId]: !this.expandedChannels[channelId] };
-      if (this.expandedChannels[channelId] && !this.channelBoards[channelId]) {
+      if (this.expandedChannels[channelId]) {
         await this.loadChannelBoards(channelId);
       }
     },

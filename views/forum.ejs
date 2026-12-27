@@ -53,8 +53,8 @@
       <!-- 搜索框 -->
       <div class="mb-3 px-1">
         <div class="relative">
-          <input x-model="searchQuery" @keydown.enter="doSearch()" type="text" placeholder="搜索帖子..." class="w-full pl-9 pr-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-300 transition bg-gray-50 focus:bg-white">
-          <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          <input x-model="searchQuery" @keydown.enter="doSearch()" type="text" placeholder="搜索帖子..." style="padding-left: 2.25rem; padding-right: 2rem;" class="w-full pl-9 pr-8 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-300 transition bg-gray-50 focus:bg-white">
+          <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
           <button x-show="searchQuery" @click="searchQuery=''; doSearch()" class="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-gray-200 transition">
             <svg class="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
@@ -91,6 +91,11 @@
           </div>
           <!-- 频道板块列表 -->
           <div x-show="expandedChannels[ch.id]" class="ml-4 mt-1 space-y-0.5">
+            <div x-show="(channelBoards[ch.id] || []).length === 0" class="px-3 py-2 text-xs text-gray-400">
+              <span x-show="!isLoggedIn">请先登录查看该频道板块</span>
+              <span x-show="isLoggedIn && !ch.user_role">仅频道成员可见，点右侧 + 申请加入</span>
+              <span x-show="isLoggedIn && ch.user_role">暂无可见板块</span>
+            </div>
             <template x-for="board in channelBoards[ch.id] || []" :key="board.id">
               <button @click="filterCategory(board.name)" :data-cat="board.name" :class="currentCat === board.name ? 'active' : ''" class="sidebar-link w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-600 hover:bg-gray-50 transition">
                 <span class="text-base" x-text="board.icon || '💬'"></span>

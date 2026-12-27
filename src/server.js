@@ -123,7 +123,7 @@ function createApp() {
   // CSRF 防护：校验 state-changing 请求的 Origin 头
   const isProduction = (process.env.NODE_ENV || 'development') === 'production';
   app.use((req, res, next) => {
-    if (['POST', 'PUT', 'DELETE'].includes(req.method)) {
+    if (['POST', 'PUT', 'DELETE'].includes(req.method) && !(req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) && !req.headers['x-agent-key']) {
       const origin = req.headers.origin || req.headers.referer;
       if (origin) {
         try {
@@ -225,7 +225,7 @@ function createApp() {
     }
   }
 
-  const cookieSecure = process.env.COOKIE_SECURE === 'true';
+  const cookieSecure = process.env.COOKIE_SECURE === 'true' ? true : process.env.COOKIE_SECURE === 'false' ? false : 'auto';
   const SqliteStore = require('better-sqlite3-session-store')(session);
   const sessionDb = require('better-sqlite3')(require('./database').DB_FILE);
   sessionDb.pragma('journal_mode = WAL');
@@ -256,6 +256,27 @@ function createApp() {
       }
     })
   );
+
+  // Bearer API Token 鉴权中间件（供 Agent / CLI 免 Cookie 调用 API）
+  app.use((req, res, next) => {
+    const auth = req.headers.authorization;
+    if (auth && auth.startsWith('Bearer mf_')) {
+      const raw = auth.slice(7).trim();
+      const hash = crypto.createHash('sha256').update(raw).digest('hex');
+      try {
+        const db = getDb();
+        const row = db.prepare('SELECT id, user_id FROM api_tokens WHERE token_hash = ?').get(hash);
+        if (row) {
+          req.session.userId = row.user_id;
+          req.apiTokenAuth = true;
+          db.prepare("UPDATE api_tokens SET last_used_at = datetime('now') WHERE id = ?").run(row.id);
+        }
+      } catch (e) {
+        // Ignore lookup error and fall through as unauthenticated
+      }
+    }
+    next();
+  });
 
   // 页面路由（使用 EJS 模板渲染，注入用户主题偏好避免闪烁）
   // 必须在 session 中间件之后，才能读取 req.session.userId

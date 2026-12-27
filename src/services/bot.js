@@ -101,7 +101,11 @@ function startScheduler(db) {
 /**
  * 拉取所有启用的BOT
  */
+let isFetchingBots = false;
 async function fetchAllBots(db) {
+  if (isFetchingBots) return;
+  isFetchingBots = true;
+  try {
   const bots = db.prepare('SELECT * FROM bots WHERE enabled = 1').all();
   const now = new Date();
 
@@ -120,6 +124,9 @@ async function fetchAllBots(db) {
     } catch (e) {
       console.error(`BOT "${bot.name}" 拉取失败:`, e.message);
     }
+  }
+  } finally {
+    isFetchingBots = false;
   }
 }
 
@@ -181,6 +188,22 @@ async function fetchBot(db, bot) {
 
   // 更新最后拉取时间
   db.prepare("UPDATE bots SET last_fetched_at = datetime('now') WHERE id = ?").run(bot.id);
+
+
+  // 限制每个 BOT 最多保留 50 篇帖子，防止数据库无限膨胀
+  const MAX_BOT_POSTS_PER_BOT = Number(process.env.MAX_BOT_POSTS_PER_BOT || 50);
+  const oldPosts = db
+    .prepare(
+      `SELECT post_id FROM bot_posts WHERE bot_id = ? ORDER BY id DESC LIMIT -1 OFFSET ?`
+    )
+    .all(bot.id, MAX_BOT_POSTS_PER_BOT);
+  if (oldPosts.length > 0) {
+    const delStmt = db.prepare('DELETE FROM posts WHERE id = ?');
+    const tx = db.transaction((rows) => {
+      for (const r of rows) delStmt.run(r.post_id);
+    });
+    tx(oldPosts);
+  }
 
   if (newPosts > 0) {
     console.log(`  ✓ BOT "${bot.name}" 发布了 ${newPosts} 篇新帖子`);

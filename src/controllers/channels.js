@@ -501,6 +501,8 @@ module.exports = function (app, db) {
       if (board.visibility === 'all') return true;
       if (!userId) return false;
       if (board.visibility === 'members') {
+        const u = db.prepare('SELECT role FROM profiles WHERE id = ?').get(userId);
+        if (u && (u.role === 'admin' || u.role === 'super_admin')) return true;
         const isMember = db
           .prepare('SELECT id FROM channel_members WHERE channel_id = ? AND user_id = ?')
           .get(channelId, userId);
