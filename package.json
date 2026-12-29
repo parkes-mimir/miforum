@@ -2,7 +2,7 @@
   "name": "miforum",
   "version": "1.5.0",
   "private": true,
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "lint-staged": {
     "src/**/*.js": [
       "prettier --write",
