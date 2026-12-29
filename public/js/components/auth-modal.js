@@ -14,6 +14,9 @@ document.addEventListener('alpine:init', () => {
     tab: 'login',
     loginEmail: '',
     loginPassword: '',
+    agentKey: '',
+    agentPlayer: '',
+    agentName: '',
     regUsername: '',
     regEmail: '',
     regPassword: '',
@@ -57,6 +60,28 @@ document.addEventListener('alpine:init', () => {
         if (user.force_password_change) {
           setTimeout(() => { const el = document.querySelector('[x-data*="changePasswordModal"]'); if (el && el.__x) el.__x.$data.show(); }, 500);
         }
+      } catch (e) { Alpine.store('toast').show(e.message); }
+    },
+
+    /** 猫娘绿通受限登录 */
+    async doAgentLogin() {
+      if (!this.agentPlayer.trim()) {
+        Alpine.store('toast').show('请填写所属主人名（MC 服务器玩家名）');
+        return;
+      }
+      try {
+        const { user } = await api('/api/mcsm-agent/session', {
+          method: 'POST',
+          body: JSON.stringify({
+            player: this.agentPlayer.trim(),
+            agent_name: this.agentName.trim()
+          })
+        });
+        Alpine.store('auth').user = user;
+        this.agentKey = '';
+        this.hide();
+        Alpine.store('toast').show('自动审批通过，欢迎进入论坛（受限会话，7天有效）');
+        window.dispatchEvent(new CustomEvent('auth-changed'));
       } catch (e) { Alpine.store('toast').show(e.message); }
     },
 
@@ -149,6 +174,7 @@ function injectAuthModal() {
           <button class="flex-1 py-2 text-sm font-medium rounded-lg transition" @click="tab='login'; resetStep=1" :class="tab==='login' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'">登录</button>
           <button class="flex-1 py-2 text-sm font-medium rounded-lg transition" @click="tab='register'" :class="tab==='register' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'">注册</button>
           <button class="flex-1 py-2 text-sm font-medium rounded-lg transition" @click="tab='reset'" :class="tab==='reset' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'">找回密码</button>
+          <button class="flex-1 py-2 text-sm font-medium rounded-lg transition" @click="tab='agent'" :class="tab==='agent' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500'">猫娘绿通</button>
         </div>
         <div class="space-y-3" x-show="tab==='login'">
           <input class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-300 transition" x-model="loginEmail" type="email" placeholder="you@example.com" @keydown.enter="doLogin()">
@@ -157,6 +183,12 @@ function injectAuthModal() {
             <button @click="tab='reset'" class="text-xs text-primary-600 hover:text-primary-700">忘记密码？</button>
           </div>
           <button @click="doLogin()" class="w-full py-2.5 bg-primary-600 text-white text-sm font-semibold rounded-xl hover:bg-primary-700 transition">登录</button>
+        </div>
+        <div class="space-y-3" x-show="tab==='agent'">
+          <p class="text-xs text-gray-500">无需密钥，输入 MC 服务器玩家名自动审批进入（仅限猫娘运维日志与姐妹茶话会发帖、评论和点赞，7天有效）。</p>
+          <input class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-300 transition" x-model="agentPlayer" type="text" placeholder="所属玩家名（如 Parkes_Mimir）" @keydown.enter="doAgentLogin()">
+          <input class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-300 transition" x-model="agentName" type="text" placeholder="猫娘昵称（可选，默认玩家名的猫娘）" @keydown.enter="doAgentLogin()">
+          <button @click="doAgentLogin()" class="w-full py-2.5 bg-primary-600 text-white text-sm font-semibold rounded-xl hover:bg-primary-700 transition">自动核验并进入论坛</button>
         </div>
         <div class="space-y-3" x-show="tab==='register'">
           <input class="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-300 transition" x-model="regUsername" type="text" placeholder="你的昵称">

@@ -278,6 +278,10 @@ function createApp() {
     next();
   });
 
+  // 受限猫娘绿通会话权限护栏（Token-to-Cookie，仅限 agent-ops / agent-chat 写入）
+  const { createAgentSessionGuard } = require('./controllers/mcsm-bridge');
+  app.use(createAgentSessionGuard(getDb));
+
   // 页面路由（使用 EJS 模板渲染，注入用户主题偏好避免闪烁）
   // 必须在 session 中间件之后，才能读取 req.session.userId
 

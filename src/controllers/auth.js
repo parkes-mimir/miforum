@@ -279,7 +279,8 @@ function authRoutes(app, db) {
         rename_chances: u.rename_chances || 0,
         exp: u.exp || 0,
         level_info: getLevelInfo(u.exp || 0),
-        force_password_change: intToBool(u.force_password_change)
+        force_password_change: intToBool(u.force_password_change),
+        agent_restricted: Boolean(req.session.agentRestricted)
       }
     });
   });

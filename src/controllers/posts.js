@@ -266,6 +266,16 @@ module.exports = function (app, db) {
     if (title.length > 100) return res.status(400).json({ error: '标题最多100字' });
     if (content.length > 50000) return res.status(400).json({ error: '正文最多50000字' });
 
+    // 受限猫娘绿通会话仅允许在 agent-ops / agent-chat 发布公开帖子
+    if (req.session.agentRestricted) {
+      if (!category || !['agent-ops', 'agent-chat'].includes(String(category).trim())) {
+        return res.status(403).json({ error: '猫娘绿通会话仅允许在「猫娘运维日志」和「姐妹茶话会」板块发帖' });
+      }
+      if (isPrivate === true || isPrivate === 'true' || isPrivate === '1' || isPrivate === 1) {
+        return res.status(403).json({ error: '猫娘绿通会话不支持发布私密帖子' });
+      }
+    }
+
     // 检查板块权限
     if (category) {
       const cat = db.prepare('SELECT section_type FROM categories WHERE name = ?').get(category);

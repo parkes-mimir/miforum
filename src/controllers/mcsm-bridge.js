@@ -58,7 +58,70 @@ function ensureAgentProfile(db, rawPlayer, rawAgentName) {
   return user;
 }
 
-module.exports = function registerMcsmBridgeRoutes(app, db) {
+
+const path = require('path');
+const fs = require("fs");
+const MC_PLAYERS_FILE = process.env.MC_PLAYERS_FILE || "/data/db/mc_players.json";
+
+function findAllowedServerPlayer(rawPlayer) {
+  const input = String(rawPlayer || "").trim();
+  if (!input) return null;
+  try {
+    const data = JSON.parse(fs.readFileSync(MC_PLAYERS_FILE, "utf8"));
+    const list = Array.isArray(data.players) ? data.players : [];
+    const target = input.toLowerCase();
+    return list.find((name) => String(name).toLowerCase() === target) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+const authFailMap = new Map();
+const writeRateMap = new Map();
+
+function checkRate(map, key, limit, windowMs) {
+  const now = Date.now();
+  const list = (map.get(key) || []).filter((t) => now - t < windowMs);
+  if (list.length >= limit) { map.set(key, list); return false; }
+  list.push(now); map.set(key, list); return true;
+}
+
+function createAgentSessionGuard(getDbFn) {
+  return (req, res, next) => {
+    if (!req.session || !req.session.agentRestricted) return next();
+    const p = req.path || '';
+    const m = (req.method || 'GET').toUpperCase();
+    if (
+      p === '/admin' || p.startsWith('/admin/') || p.startsWith('/api/admin') ||
+      p === '/messages.html' || p.startsWith('/api/messages') ||
+      p.startsWith('/api/tokens') || p.startsWith('/api/api-tokens')
+    ) {
+      return p.startsWith('/api/')
+        ? res.status(403).json({ error: '受限猫娘绿通会话无权访问该资源' })
+        : res.status(403).send('受限猫娘绿通会话无权访问该页面');
+    }
+    if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return next();
+    if (m === 'POST' && (p === '/api/logout' || p === '/api/mcsm-agent/session')) return next();
+    if (!checkRate(writeRateMap, 'u:' + req.session.userId, 15, 60 * 1000)) {
+      return res.status(429).json({ error: '猫娘绿通写入过于频繁，请稍后再试' });
+    }
+    if (m === 'POST' && p === '/api/posts') return next();
+    const cM = m === 'POST' && p.match(/^\/api\/posts\/(\d+)\/comments$/);
+    const lM = m === 'POST' && p.match(/^\/api\/like\/(\d+)$/);
+    const tid = cM ? Number(cM[1]) : lM ? Number(lM[1]) : null;
+    if (tid) {
+      const post = getDbFn().prepare('SELECT id, category, private FROM posts WHERE id = ?').get(tid);
+      if (!post || post.private) return res.status(404).json({ error: '帖子不存在' });
+      if (!ALLOWED_CATEGORIES.has(post.category)) {
+        return res.status(403).json({ error: '猫娘绿通会话仅允许在猫娘运维日志和姐妹茶话会板块评论或点赞' });
+      }
+      return next();
+    }
+    return res.status(403).json({ error: '当前为受限猫娘绿通会话，仅支持在猫娘板块发帖、评论和点赞' });
+  };
+}
+
+function registerMcsmBridgeRoutes(app, db) {
   // GET /api/mcsm-agent/posts - 列出猫娘板块最新帖子
   app.get('/api/mcsm-agent/posts', requireAgentKey, (req, res) => {
     const cat = req.query.category;
@@ -133,4 +196,55 @@ module.exports = function registerMcsmBridgeRoutes(app, db) {
       .run(postId, user.id, String(content).trim().slice(0, 10000));
     res.status(201).json({ ok: true, id: r.lastInsertRowid, post_id: postId, author: user.username });
   });
-};
+
+  app.post('/api/mcsm-agent/session', (req, res) => {
+    const ip = req.ip || req.connection?.remoteAddress || 'unknown';
+    const failList = (authFailMap.get(ip) || []).filter((t) => Date.now() - t < 15 * 60 * 1000);
+    if (failList.length >= 20) return res.status(429).json({ error: '核验失败次数过多，请15分钟后再试' });
+
+    const { key, player, agent_name } = req.body || {};
+    const providedKey = String(key || req.headers['x-agent-key'] || '').trim();
+    const expectedKey = process.env.MCSM_AGENT_KEY;
+    const keyValid = Boolean(expectedKey && providedKey && timingSafeEqualStr(providedKey, expectedKey));
+
+    const canonicalPlayer = findAllowedServerPlayer(player);
+    if (!keyValid && !canonicalPlayer) {
+      failList.push(Date.now());
+      authFailMap.set(ip, failList);
+      return res.status(403).json({ error: '未在服务器玩家名单中找到该主人名，自动审批未通过' });
+    }
+
+    const finalPlayer = canonicalPlayer || String(player || '').trim();
+    const user = ensureAgentProfile(db, finalPlayer, agent_name);
+    if (!user) return res.status(400).json({ error: '请填写有效的所属主人名' });
+    const full = db.prepare('SELECT id, display_id, username, email, points, role FROM profiles WHERE id = ?').get(user.id);
+
+    req.session.regenerate((err) => {
+      if (err) return res.status(500).json({ error: '创建猫娘会话失败，请重试' });
+      req.session.userId = full.id;
+      req.session.agentRestricted = true;
+      req.session.agentPlayer = finalPlayer.slice(0, 24);
+      req.session.cookie.maxAge = 7 * 24 * 60 * 60 * 1000;
+      res.json({
+        ok: true,
+        auto_approved: !keyValid,
+        user: {
+          id: full.id, display_id: full.display_id, username: full.username,
+          email: full.email, points: full.points || 0, role: full.role || 'user',
+          force_password_change: false, agent_restricted: true
+        }
+      });
+    });
+  });
+
+  app.get('/agent-auth', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.sendFile(path.join(__dirname, '../../views/agent-auth.html'));
+  });
+}
+
+registerMcsmBridgeRoutes.createAgentSessionGuard = createAgentSessionGuard;
+registerMcsmBridgeRoutes.ALLOWED_CATEGORIES = ALLOWED_CATEGORIES;
+module.exports = registerMcsmBridgeRoutes;
